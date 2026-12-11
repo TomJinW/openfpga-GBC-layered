@@ -166,6 +166,10 @@ module layered_startup_video #(parameter RUMBLE_CORE = 0) (
       character = header[(column+4)*8 +: 8];
       if (character < 32 || character > 126) character = " ";
     end
+    // Mask ROM version ($014C) on the right of the CARTRIDGE / ROM FILE labels
+    // (layered cores only: the rumble cores' cartridge is not the ROM's game).
+    if (!RUMBLE_CORE && ((row == 3 && status[1]) || (row == 7 && status[2])) && column >= 16)
+      character = {"VERSION:", hexchar(header[231:228]), hexchar(header[227:224])} >> ((25-column)*8);
     if (row == 15 && status[1] && column == (confirming && !status[0] ? 0 : 13)) character = ">";
     pixels = glyph(character);
     rgb = 24'h101820;
