@@ -1317,7 +1317,9 @@ end
 
 wire ce_cpu, ce_cpu2x;
 wire cart_act     = cart_wr | cart_rd;
-wire fastforward  = startup_accepted && ff_en && cont1_key_s[9] && !ioctl_download;
+// Layered cores have no fast forward: it shortens the bus cycles of the physical
+// cartridge, whose SRAM some games also use as working memory.
+wire fastforward  = (`isrumble != 0) && startup_accepted && ff_en && cont1_key_s[9] && !ioctl_download;
 wire ff_on;
 wire sleep_savestate;
 reg paused;
