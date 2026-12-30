@@ -1,0 +1,5 @@
+Cartridge and ROM check (test build).
+
+ROM CHECK reads a ROM file or cartridge and compares the header checksum.
+SRAM TEST overwrites the cartridge save, then writes it back.
+Back up your save first. Do not quit or power off during the test.

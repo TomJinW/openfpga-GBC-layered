@@ -1,8 +1,5 @@
 `default_nettype none
 
-`define isgbc 1
-`define isrumble 0
-
 module core_top (
 
   //
@@ -303,9 +300,9 @@ wire     [31:0] rtc_date_bcd;
 wire     [31:0] rtc_time_bcd;
 wire            rtc_valid;
 
-wire            savestate_supported   = 1;
+wire            savestate_supported   = 0;
 wire    [31:0]  savestate_addr        = 32'h40000000;
-wire    [31:0]  savestate_size        = 49968 + cart_ram_size_bytes; // 32768 + 16384 + 160 + 128 + 528 + cart_ram_size_bytes
+wire    [31:0]  savestate_size        = 0;
 wire    [31:0]  savestate_maxloadsize = savestate_size;
 
 wire            savestate_start;
@@ -436,941 +433,151 @@ core_bridge_cmd icb (
 
 );
 
-//! ------------------------------------------------------------------------
-//! Reset Handler (Thanks boogerman!)
-//! ------------------------------------------------------------------------
-reg  [31:0] reset_counter;
-reg         reset_timer;
-reg         core_reset   = 0;
+// This branch is the cartridge / ROM checker: no Game Boy is instantiated.
 
-always_ff @(posedge clk_74a) begin
-  if(reset_timer) begin
-    reset_counter <= 32'd8000;
-    core_reset    <= 0;
-  end
-  else begin
-    if (reset_counter == 32'h0) begin
-      core_reset <= 0;
-    end
-    else begin
-      reset_counter <= reset_counter - 1;
-      core_reset    <= 1;
-    end
-  end
-end
-
-// for bridge write data, we just broadcast it to all bus devices
-// for bridge read data, we have to mux it
-// add your own devices here
 always_comb begin
   casex(bridge_addr)
-    32'h2xxxxxxx: begin bridge_rd_data = save_rd_data;                end
-    32'h4xxxxxxx: begin bridge_rd_data = save_state_bridge_read_data; end
-    32'hF8xxxxxx: begin bridge_rd_data = cmd_bridge_rd_data;          end
-    32'hF1000000: begin bridge_rd_data = int_bridge_read_data;        end
-    32'hF2000000: begin bridge_rd_data = int_bridge_read_data;        end
-    default:      begin bridge_rd_data = 0;                           end
+    32'hF8xxxxxx: bridge_rd_data = cmd_bridge_rd_data;
+    default:      bridge_rd_data = 0;
   endcase
 end
 
-reg [31:0] boot_settings = 32'h0;
-reg [31:0] run_settings  = 32'h0;
-logic [31:0] int_bridge_read_data;
+assign datatable_addr = 0;
+assign datatable_wren = 0;
+assign datatable_data = 0;
 
-always_ff @(posedge clk_74a) begin
-  reset_timer <= 0; //! Always default this to zero
-
-  if(bridge_wr) begin
-    case (bridge_addr)
-      32'hF0000000: begin /*         RESET ONLY          */ reset_timer <= 1; end //! Reset Core Command
-      32'hF1000000: begin boot_settings  <= bridge_wr_data; reset_timer <= 1; end //! System Settings
-      32'hF2000000: begin run_settings   <= bridge_wr_data;                   end //! Runtime settings
-    endcase
-  end
-
-  if(bridge_rd) begin
-    case (bridge_addr)
-      32'hF1000000: begin int_bridge_read_data  <= boot_settings;  end //! System Settings
-      32'hF2000000: begin int_bridge_read_data  <= run_settings;   end //! Runtime settings
-    endcase
-  end
-end
-
-logic clk_sys, clk_ram, clk_ram_90, clk_vid, clk_vid_90;
-logic pll_core_locked, pll_core_locked_s, reset_n_s, external_reset_s;
-logic [31:0] cont1_key_s, cont2_key_s, cont3_key_s, cont4_key_s;
-logic [31:0] boot_settings_s, run_settings_s;
-
-synch_3               s01 (pll_core_locked, pll_core_locked_s,  clk_ram);
-synch_3               s02 (reset_n,         reset_n_s,          clk_sys);
-synch_3               s03 (core_reset,      external_reset_s,   clk_sys);
-synch_3 #(.WIDTH(32)) s04 (cont1_key,       cont1_key_s,        clk_sys);
-synch_3 #(.WIDTH(32)) s05 (cont2_key,       cont2_key_s,        clk_sys);
-synch_3 #(.WIDTH(32)) s06 (cont3_key,       cont3_key_s,        clk_sys);
-synch_3 #(.WIDTH(32)) s07 (cont4_key,       cont4_key_s,        clk_sys);
-synch_3 #(.WIDTH(32)) s08 (boot_settings,   boot_settings_s,    clk_sys);
-synch_3 #(.WIDTH(32)) s09 (run_settings,    run_settings_s,     clk_sys);
-// Layered core always uses an SD-loaded ROM and the inserted cartridge's
-// mapper/RAM/RTC. The OS "Play Cartridge" path skips ROM slot loading.
-assign cart_physical_mode = 1'b1;
-
-logic sgb_en, rumble_en, originalcolors, ff_snd_en, ff_en, sgb_border_en, gba_en, audio_no_pops;
-logic [1:0] tint;
-
-always_comb begin
-  // These settings trigger a reset
-  sgb_en         = boot_settings_s[0];
-  gba_en         = boot_settings_s[1];
-
-  // These settings don't
-  rumble_en      = run_settings_s[0];
-  originalcolors = run_settings_s[1];
-  ff_snd_en      = run_settings_s[2];
-  ff_en          = run_settings_s[3];
-  sgb_border_en  = run_settings_s[4];
-  tint           = run_settings_s[6:5];
-  audio_no_pops  = run_settings_s[7];
-end
+logic clk_vid, clk_vid_90, pll_core_locked, pll_core_locked_s;
+synch_3 s01 (pll_core_locked, pll_core_locked_s, clk_74a);
 
 mf_pllbase mp1
 (
   .refclk   ( clk_74a         ),
   .rst      ( 0               ),
-  
-  .outclk_0 ( clk_ram         ),
-  .outclk_1 ( clk_sys         ),
+  .outclk_0 (                 ),
+  .outclk_1 (                 ),
   .outclk_2 ( clk_vid         ),
   .outclk_3 ( clk_vid_90      ),
-  
   .locked   ( pll_core_locked )
 );
 
-data_loader #(
-  .ADDRESS_MASK_UPPER_4   ( 4'h1  ),
-  .OUTPUT_WORD_SIZE       ( 2     ),
-  .WRITE_MEM_CLOCK_DELAY  ( 20    )
-) data_loader (
-  .clk_74a              ( clk_74a               ),
-  .clk_memory           ( clk_sys               ),
+wire [31:0] cont1_key_s;
+synch_3 #(.WIDTH(32)) s02 (cont1_key, cont1_key_s, clk_74a);
 
-  .bridge_wr            ( bridge_wr             ),
-  .bridge_endian_little ( bridge_endian_little  ),
-  .bridge_addr          ( bridge_addr           ),
-  .bridge_wr_data       ( bridge_wr_data        ),
+// The ROM slot (id 1) is being written.
+reg requestwrite_prev = 0;
+always @(posedge clk_74a) requestwrite_prev <= dataslot_requestwrite;
+wire file_begin = dataslot_requestwrite && !requestwrite_prev && dataslot_requestwrite_id == 1;
 
-  .write_en             ( ioctl_wr              ),
-  .write_addr           ( ioctl_addr            ),
-  .write_data           ( ioctl_dout            )
-);
+wire [15:0] bus_addr;
+wire [7:0]  bus_wdata;
+wire        bus_drive, bus_cs_n, bus_rd_n, bus_wr_n;
+wire [3:0]  screen, progress;
+wire [255:0] header;
+wire        cursor, header_ok, hchk_ok, reads_same, size_ok;
+wire        rom_supported, sram_supported, has_ram, pass_no, sram_unstable, restore_bad;
+wire [15:0] sum;
+wire [31:0] crc;
+wire [2:0]  sram_step;
+wire [23:0] bad_bcd;
+wire [16:0] first_bad;
+wire [7:0]  bad_bits;
 
-logic bk_wr, bk_rd, bk_rtc_wr, loading_done;
-logic [16:0] bk_addr;
-logic [15:0] bk_data, bk_q;
-logic [31:0] save_rd_data, loaded_save_size;
-
-save_handler #(.RUMBLE_CORE(`isrumble)) save_handler
-(
-  .clk_74a              ( clk_74a                         ),
-  .clk_sys              ( clk_sys                         ),
-  .reset                ( reset                           ),
-  .external_reset_s     ( external_reset_s & loading_done ),
-  .pll_core_locked      ( pll_core_locked                 ),
-
-  .bridge_rd            ( bridge_rd                       ),
-  .bridge_wr            ( bridge_wr                       ),
-  .bridge_endian_little ( bridge_endian_little            ),
-  .bridge_addr          ( bridge_addr                     ),
-  .bridge_wr_data       ( bridge_wr_data                  ),
-  .bridge_rd_data       ( save_rd_data                    ),
-
-  .datatable_addr       ( datatable_addr                  ),
-  .datatable_wren       ( datatable_wren                  ),
-  .datatable_data       ( datatable_data                  ),
-  .datatable_q          ( datatable_q                     ),
-
-  .bk_wr                ( bk_wr                           ),
-  .bk_rtc_wr            ( bk_rtc_wr                       ),
-  .bk_addr              ( bk_addr                         ),
-  .bk_data              ( bk_data                         ),
-  .bk_q                 ( bk_q                            ),
-
-  .cart_has_save        ( cart_has_save                   ),
-  .cart_download        ( cart_download                   ),
-  .ram_mask_file        ( ram_mask_file                   ),
-  .RTC_timestampOut     ( RTC_timestampOut                ),
-  .RTC_savedtimeOut     ( RTC_savedtimeOut                ),
-  .RTC_inuse            ( RTC_inuse                       ),
-  .RTC_valid            ( rtc_valid                       ),
-  .loaded_save_size     ( loaded_save_size                ),
-  .loading_done         ( loading_done                    )
-);
-
-  logic ss_save, ss_load;
-  logic [63:0] SaveStateExt_Din, SaveStateExt_Dout;
-  logic [9:0]  SaveStateExt_Adr;
-  logic        SaveStateExt_wren, SaveStateExt_rst, SaveStateExt_load;
-  
-  logic [19:0] Savestate_CRAMAddr;   
-  logic        Savestate_CRAMRWrEn;
-  logic [7:0]  Savestate_CRAMWriteData, Savestate_CRAMReadData;
-
-  logic [63:0] ss_din, ss_dout;
-  logic [25:0] ss_addr;
-  logic ss_rnw, ss_req, ss_ack;
-  logic [7:0] ss_be;
-
-  logic [31:0] save_state_bridge_read_data;
-
-  save_state_controller save_state_controller
-  (
-    .clk_74a                      ( clk_74a                     ),
-    .clk_sys                      ( clk_sys                     ),
-
-    // APF
-    .bridge_wr                    ( bridge_wr                   ),
-    .bridge_rd                    ( bridge_rd                   ),
-    .bridge_endian_little         ( bridge_endian_little        ),
-    .bridge_addr                  ( bridge_addr                 ),
-    .bridge_wr_data               ( bridge_wr_data              ),
-    .save_state_bridge_read_data  ( save_state_bridge_read_data ),
-
-    // APF Save States
-    .savestate_load               ( savestate_load              ),
-    .savestate_load_ack_s         ( savestate_load_ack          ),
-    .savestate_load_busy_s        ( savestate_load_busy         ),
-    .savestate_load_ok_s          ( savestate_load_ok           ),
-    .savestate_load_err_s         ( savestate_load_err          ),
-
-    .savestate_start              ( savestate_start             ),
-    .savestate_start_ack_s        ( savestate_start_ack         ),
-    .savestate_start_busy_s       ( savestate_start_busy        ),
-    .savestate_start_ok_s         ( savestate_start_ok          ),
-    .savestate_start_err_s        ( savestate_start_err         ),
-
-    // Save States Manager
-    .ss_save                      ( ss_save                     ),
-    .ss_load                      ( ss_load                     ),
-
-    .ss_din                       ( ss_din                      ),
-    .ss_dout                      ( ss_dout                     ),
-    .ss_addr                      ( ss_addr                     ),
-    .ss_rnw                       ( ss_rnw                      ),
-    .ss_req                       ( ss_req                      ),
-    .ss_be                        ( ss_be                       ),
-    .ss_ack                       ( ss_ack                      ),
-
-    .ss_busy                      ( sleep_savestate             )
-  );
-
-  wire [31:0] cart_ram_size_bytes;
-
-  always_comb begin
-    case (cart_ram_size)
-            0: begin cart_ram_size_bytes  =    512; end // for MBC2
-            1: begin cart_ram_size_bytes  =   2048; end // 2   KByte
-            2: begin cart_ram_size_bytes  =   8192; end // 8   KByte
-            3: begin cart_ram_size_bytes  =  32768; end // 32  KByte
-      default: begin cart_ram_size_bytes  = 131072; end // 128 KByte 
-    endcase
-  end
-
-//////// Start GB/GBC Stuff ////////
-
-reg ioctl_download = 0;
-
-always_ff @(posedge clk_74a) begin
-  if      (dataslot_requestwrite) ioctl_download <= 1;
-  else if (dataslot_allcomplete)  ioctl_download <= 0;
+// "Play Cartridge" skips the ROM slot; the host reports it while in reset.
+reg started = 0, cart_mode = 0;
+always @(posedge clk_74a) if (reset_n && !started) begin
+  started <= 1;
+  cart_mode <= osnotify_adapter_play;
 end
 
-logic [14:0] cart_addr;
-logic [22:0] mbc_addr;
-logic cart_a15, cart_rd, cart_wr, cart_oe, cart_wait_n, nCS;
-logic [7:0] cart_di, cart_do;
-logic ioctl_wr, dn_write, cart_ready, cram_rd, cram_wr;
-logic [24:0] ioctl_addr;
-logic [15:0] ioctl_dout;
-logic boot_download, cart_download, palette_download, sgb_border_download, cgb_boot_download, dmg_boot_download, sgb_boot_download;
-logic cart_physical_mode, rumble_cart_wr, rumble_cart_rumble;
-// SD save: the cartridge is only a rumble source. ROM, RAM and RTC all stay on
-// the SD card side; only writes to the MBC5 RAM bank register (0x4000-0x5FFF,
-// whose bit 3 drives the motor) are forwarded to the cartridge.
-wire startup_sd_avail, startup_sd_save;
-logic cart_oe_backend, cart_phi, cart_speed_prev;
-logic [7:0] cart_do_backend;
-logic [5:0] cart_phi_counter;
+check_engine engine (
+  .clk(clk_74a), .start(started), .cart_mode(cart_mode),
+  .file_begin(file_begin), .file_size(dataslot_requestwrite_size),
+  .file_wr(bridge_wr && bridge_addr[31:28] == 4'h1),
+  .file_addr(bridge_addr[23:0]), .file_data(bridge_wr_data),
+  .keys(cont1_key_s[15:0]),
+  .bus_addr(bus_addr), .bus_wdata(bus_wdata), .bus_drive(bus_drive),
+  .bus_cs_n(bus_cs_n), .bus_rd_n(bus_rd_n), .bus_wr_n(bus_wr_n),
+  .bus_rdata(cart_tran_bank1),
+  .screen(screen), .cursor(cursor), .header(header), .header_ok(header_ok),
+  .hchk_ok(hchk_ok), .sum(sum), .crc_out(crc), .reads_same(reads_same),
+  .size_ok(size_ok), .rom_supported(rom_supported),
+  .sram_supported(sram_supported), .has_ram(has_ram), .pass_no(pass_no),
+  .progress(progress), .sram_step(sram_step), .sram_unstable(sram_unstable),
+  .bad_bcd(bad_bcd), .first_bad(first_bad), .bad_bits(bad_bits),
+  .restore_bad(restore_bad)
+);
 
-always_comb begin
-  cart_download       = 0;
-  sgb_border_download = 0;
-  palette_download    = 0;
-  cgb_boot_download   = 0;
-  dmg_boot_download   = 0;
-  sgb_boot_download   = 0;
-
-  if(ioctl_download) begin
-    case (dataslot_requestwrite_id)
-      1: begin cart_download        = 1'b1; end
-      2: begin sgb_border_download  = 1'b1; end
-      3: begin palette_download     = 1'b1; end
-      4: begin cgb_boot_download    = 1'b1; end
-      5: begin dmg_boot_download    = 1'b1; end
-      6: begin sgb_boot_download    = 1'b1; end
-    endcase
-  end
-
-  boot_download  = cgb_boot_download | dmg_boot_download | sgb_boot_download;
+// ~1.05 MHz PHI, as a Game Boy provides it.
+reg [6:0] phi_count = 0;
+reg cart_phi = 0;
+always @(posedge clk_74a) begin
+  phi_count <= phi_count == 70 ? 7'd0 : phi_count + 1'b1;
+  cart_phi <= phi_count < 35;
 end
 
-reg isGBC = `isgbc;
+// The bus is driven only when a cartridge was chosen.
+assign cart_tran_bank3     = cart_mode ? bus_addr[7:0] : 8'hzz;
+assign cart_tran_bank3_dir = cart_mode;
+assign cart_tran_bank2     = cart_mode ? bus_addr[15:8] : 8'hzz;
+assign cart_tran_bank2_dir = cart_mode;
+assign cart_tran_bank1     = cart_mode && bus_drive ? bus_wdata : 8'hzz;
+assign cart_tran_bank1_dir = cart_mode && bus_drive;
+assign cart_tran_bank0     = cart_mode ? {cart_phi, bus_wr_n, bus_rd_n, bus_cs_n} : 4'hz;
+assign cart_tran_bank0_dir = cart_mode;
 
-wire sd_active = startup_accepted && startup_sd_save;
-wire cart_ram_window = !sd_active && cart_a15 && !cart_addr[14] && !nCS;
-wire backend_cart_rd = cart_rd && !cart_ram_window;
-wire backend_cart_wr = cart_wr && !cart_ram_window;
-wire sd_rumble_wr = sd_active && cart_wr && !cart_a15 && cart_addr[14] && !cart_addr[13];
-wire cart_access = startup_accepted && !reset && (sd_active ? sd_rumble_wr : (cart_wr || (cart_rd && cart_ram_window)));
-wire cart_read_access = startup_accepted && !reset && cart_rd && cart_ram_window && !cart_wr;
-wire cart_write_access = cart_access && cart_wr;
-wire [5:0] cart_phi_period_m1 = speed ? 6'd15 : 6'd31;
-wire [5:0] cart_phi_high_m1 = speed ? 6'd11 : 6'd23;
-wire cart_phi_fall = cart_physical_mode && (cart_phi_counter == cart_phi_high_m1);
-wire cart_phi_rise = cart_physical_mode && (cart_phi_counter == cart_phi_period_m1);
-
-wire  [1:0] sdram_ds     =  cart_download ? 2'b11 : {mbc_addr[0], ~mbc_addr[0]};
-wire [15:0] sdram_do;
-wire [15:0] sdram_di     =  cart_download ? ioctl_dout : 16'd0;
-wire [23:0] sdram_addr   =  cart_download ? ioctl_addr[24:1] : {2'b00, mbc_addr[22:1]};
-wire sdram_oe            = ~cart_download & backend_cart_rd & ~cram_rd;
-wire sdram_we            =  cart_download & dn_write;
-wire sdram_refresh_force;
-wire sdram_autorefresh   = !ff_on;
-
-assign dram_cke = 1;
-
-sdram sdram (
- // interface to the MT48LC16M16 chip
- .sd_data        ( dram_dq                ),
- .sd_addr        ( dram_a                 ),
- .sd_dqm         ( dram_dqm               ),
- .sd_cs          (                        ),
- .sd_ba          ( dram_ba                ),
- .sd_we          ( dram_we_n              ),
- .sd_ras         ( dram_ras_n             ),
- .sd_cas         ( dram_cas_n             ),
- .sd_clk         ( dram_clk               ),
-
-  // system interface
- .clk            ( clk_ram                ),
- .sync           ( ce_cpu2x               ),
- .init           ( ~pll_core_locked_s     ),
-
- // cpu interface
- .din            ( sdram_di               ),
- .addr           ( sdram_addr             ),
- .ds             ( sdram_ds               ),
- .we             ( sdram_we               ),
- .oe             ( sdram_oe               ),
- .autorefresh    ( sdram_autorefresh      ),
- .refresh        ( sdram_refresh_force    ),
- .dout           ( sdram_do               )
-);
-
-wire [7:0] rom_do = (mbc_addr[0]) ? sdram_do[15:8] : sdram_do[7:0];
-wire [7:0] ram_mask_file, cart_ram_size;
-wire isGBC_game, isSGB_game;
-wire cart_has_save;
-wire [31:0] RTC_timestampOut;
-wire [47:0] RTC_savedtimeOut;
-wire rumbling;
-wire RTC_inuse;
-
-assign cart_wait_n = 1'b1;
-assign cart_do = cart_ram_window ? cart_tran_bank1 : cart_do_backend;
-assign cart_oe = cart_ram_window ? cart_read_access : cart_oe_backend;
-
-wire [255:0] startup_rom_header, startup_cart_header;
-wire startup_accepted, startup_ready, startup_valid, startup_selection, startup_match, startup_confirm;
-wire [15:0] startup_probe_addr;
-wire startup_probe_read, startup_probe_wr, startup_probe_wdrive;
-wire [15:0] physical_addr = startup_accepted ? {cart_a15, cart_addr} : startup_probe_addr;
-layered_startup #(.RUMBLE_CORE(`isrumble)) startup (
-  .clk(clk_sys), .reset(reset), .rom_download(cart_download),
-  .ioctl_wr(ioctl_wr), .ioctl_addr(ioctl_addr), .ioctl_data(ioctl_dout),
-  .keys(cont1_key_s), .cart_data(cart_tran_bank1),
-  .probe_addr(startup_probe_addr), .probe_read(startup_probe_read),
-  .probe_wr(startup_probe_wr), .probe_wdrive(startup_probe_wdrive),
-  .accepted(startup_accepted), .ready(startup_ready), .valid_cart(startup_valid),
-  .select_continue(startup_selection), .fields_match(startup_match), .confirm(startup_confirm),
-  .sd_available(startup_sd_avail), .sd_save(startup_sd_save),
-  .rom_header(startup_rom_header),
-  .cart_header(startup_cart_header)
-);
-
-assign cart_tran_bank3     = physical_addr[7:0];
-assign cart_tran_bank3_dir = 1'b1;
-
-assign cart_tran_bank2     = physical_addr[15:8];
-assign cart_tran_bank2_dir = 1'b1;
-
-assign cart_tran_bank1     = cart_write_access ? cart_di : (startup_probe_wdrive ? 8'h00 : 8'hzz);
-assign cart_tran_bank1_dir = cart_write_access || startup_probe_wdrive;
-
-assign cart_tran_bank0     = {cart_phi,
-                              (cart_write_access || startup_probe_wr) ? 1'b0 : 1'b1,
-                              (cart_read_access || startup_probe_read) ? 1'b0 : 1'b1,
-                              cart_access ? nCS : 1'b1};
-assign cart_tran_bank0_dir = 1'b1;
-
-assign cart_tran_pin30       = 1'b0;
-assign cart_tran_pin30_dir   = 1'b0;
+assign cart_tran_pin30         = 1'b0;
+assign cart_tran_pin30_dir     = 1'b0;
 assign cart_pin30_pwroff_reset = 1'b1;
+assign cart_tran_pin31         = 1'bz;
+assign cart_tran_pin31_dir     = 1'b0;
 
-assign cart_tran_pin31       = 1'bz;
-assign cart_tran_pin31_dir   = 1'b0;
+// Link port unused.
+assign port_tran_si      = 1'bz;
+assign port_tran_si_dir  = 1'b0;
+assign port_tran_so      = 1'bz;
+assign port_tran_so_dir  = 1'b0;
+assign port_tran_sck     = 1'bz;
+assign port_tran_sck_dir = 1'b0;
 
-rumbler rumbler_module
-(
-  .clk          ( clk_sys             ),
-  .reset        ( reset               ),
-  .rumble_en    ( rumble_en           ),
-  .rumbling     ( rumbling            ),
-  .cart_wr      ( rumble_cart_wr      ),
-  .cart_rumble  ( rumble_cart_rumble  )
+assign dram_a     = 0;
+assign dram_ba    = 0;
+assign dram_dq    = {16{1'bz}};
+assign dram_dqm   = 0;
+assign dram_clk   = 0;
+assign dram_cke   = 0;
+assign dram_ras_n = 1;
+assign dram_cas_n = 1;
+assign dram_we_n  = 1;
+
+// Silent I2S.
+wire audio_sclk;
+mf_audio_pll audio_pll (
+  .refclk(clk_74b), .rst(0), .outclk_0(audio_mclk), .outclk_1(audio_sclk)
 );
-
-reg ce_32k; // 32768Hz clock for RTC
-reg [9:0] ce_32k_div;
-always_ff @(posedge clk_sys) begin
-  ce_32k_div  <=  ce_32k_div + 1'b1;
-  ce_32k      <= !ce_32k_div;
-end
-
-logic [32:0] rtc_data_s;
-
-sync_fifo #(
-  .WIDTH ( 33 )
-) RTC_FIFO(
-  .clk_write  ( clk_74a                         ),
-  .clk_read   ( clk_sys                         ),
-
-  .write_en   ( rtc_valid                       ),
-  .data       ( {rtc_valid, rtc_epoch_seconds}  ),
-  .data_s     ( rtc_data_s                      ),
-  .write_en_s (                                 )
-);
-
-cart_top cart
-(
-  .reset                      ( reset                   ),
-
-  .clk_sys                    ( clk_sys                 ),
-  .ce_cpu                     ( ce_cpu                  ),
-  .ce_cpu2x                   ( ce_cpu2x                ),
-  .speed                      ( speed                   ),
-  .megaduck                   ( 0                       ),
-  .mapper_sel                 ( 0                       ),
-
-  .cart_addr                  ( cart_addr               ),
-  .cart_a15                   ( cart_a15                ),
-  .cart_rd                    ( backend_cart_rd         ),
-  .cart_wr                    ( backend_cart_wr         ),
-  .cart_do                    ( cart_do_backend         ),
-  .cart_di                    ( cart_di                 ),
-  .cart_oe                    ( cart_oe_backend         ),
-
-  .nCS                        ( nCS                     ),
-
-  .mbc_addr                   ( mbc_addr                ),
-
-  .dn_write                   ( dn_write                ),
-  .cart_ready                 ( cart_ready              ),
-
-  .cram_rd                    ( cram_rd                 ),
-  .cram_wr                    ( cram_wr                 ),
-
-  .cart_download              ( cart_download           ),
-
-  .ram_mask_file              ( ram_mask_file           ),
-  .ram_size                   ( cart_ram_size           ),
-  .has_save                   ( cart_has_save           ),
-
-  .isGBC_game                 ( isGBC_game              ),
-  .isSGB_game                 ( isSGB_game              ),
-
-  .ioctl_wr                   ( ioctl_wr                ),
-  .ioctl_addr                 ( ioctl_addr              ),
-  .ioctl_dout                 ( ioctl_dout              ),
-
-  .bk_wr                      ( bk_wr                   ),
-  .bk_rtc_wr                  ( bk_rtc_wr               ),
-  .bk_addr                    ( bk_addr                 ),
-  .bk_data                    ( bk_data                 ),
-  .bk_q                       ( bk_q                    ),
-  .img_size                   ( loaded_save_size        ),
-
-  .rom_di                     ( rom_do                  ),
-
-  .joystick_analog_0          ( 0                       ),
-
-  .ce_32k                     ( ce_32k                  ),
-  .RTC_time                   ( rtc_data_s              ),
-  .RTC_timestampOut           ( RTC_timestampOut        ),
-  .RTC_savedtimeOut           ( RTC_savedtimeOut        ),
-  .RTC_inuse                  ( RTC_inuse               ),
-
-  .SaveStateExt_Din           ( SaveStateExt_Din        ),
-  .SaveStateExt_Adr           ( SaveStateExt_Adr        ),
-  .SaveStateExt_wren          ( SaveStateExt_wren       ),
-  .SaveStateExt_rst           ( SaveStateExt_rst        ),
-  .SaveStateExt_Dout          ( SaveStateExt_Dout       ),
-  .savestate_load             ( SaveStateExt_load       ),
-  .sleep_savestate            ( sleep_savestate         ),
-
-  .Savestate_CRAMAddr         ( Savestate_CRAMAddr      ),
-  .Savestate_CRAMRWrEn        ( Savestate_CRAMRWrEn     ),
-  .Savestate_CRAMWriteData    ( Savestate_CRAMWriteData ),
-  .Savestate_CRAMReadData     ( Savestate_CRAMReadData  ),
-  
-  .rumbling                   ( rumbling                )
-);
-
-always_ff @(posedge clk_sys) begin
-  if (reset || !cart_physical_mode) begin
-    cart_phi_counter <= 6'd0;
-    cart_speed_prev  <= speed;
-    cart_phi         <= 1'b1;
-  end else begin
-    cart_speed_prev <= speed;
-    if (speed != cart_speed_prev) begin
-      cart_phi_counter <= 6'd0;
-      cart_phi         <= 1'b1;
-    end else if (cart_phi_rise) begin
-      cart_phi_counter <= 6'd0;
-      cart_phi         <= 1'b1;
-    end else begin
-      cart_phi_counter <= cart_phi_counter + 6'd1;
-      if (cart_phi_fall) begin
-        cart_phi <= 1'b0;
-      end
-    end
-  end
-end
-
-reg [127:0] palette = 128'h828214517356305A5F1A3B4900000000;
-
-always_ff @(posedge clk_sys) begin
-  if (palette_download & ioctl_wr) begin
-    palette[127:0] <= {palette[111:0], ioctl_dout[7:0], ioctl_dout[15:8]};
-  end
-end
-
-wire lcd_clkena;
-wire [14:0] lcd_data;
-wire [1:0] lcd_mode;
-wire [1:0] lcd_data_gb;
-wire lcd_on;
-wire lcd_vsync;
-
-wire DMA_on;
-
-wire reset = (~reset_n_s | (external_reset_s & loading_done) | cart_download | boot_download);
-wire speed;
-
-wire [15:0] GB_AUDIO_L;
-wire [15:0] GB_AUDIO_R;
-
-wire sc_int_clock_out, ser_clk_out, ser_clk_in;
-
-always_comb begin
-  port_tran_so_dir  = 1'b1;
-  port_tran_si_dir  = 1'b0;
-  ser_clk_in        = port_tran_sck;
-  port_tran_sck_dir = sc_int_clock_out;
-
-  if (sc_int_clock_out) begin
-    port_tran_sck = ser_clk_out;
-  end else begin
-    port_tran_sck = 1'bZ;
-  end                   
-end
-
-// the gameboy itself
-gb gb
-(
-  .reset                  ( reset | ~loading_done | ~startup_accepted ),
-  
-  .clk_sys                ( clk_sys                 ),
-  .ce                     ( ce_cpu                  ),   // the whole gameboy runs on 4mhnz
-  .ce_2x                  ( ce_cpu2x                ),   // ~8MHz in dualspeed mode (GBC)
-  
-  .isGBC                  ( isGBC                   ),
-  .real_cgb_boot          ( 1                       ),  
-  .isSGB                  ( sgb_en & ~isGBC         ),
-  .megaduck               ( 0                       ),
-
-  .joy_p54                ( joy_p54                 ),
-  .joy_din                ( joy_do_sgb              ),
-
-  // interface to the "external" game cartridge
-  .ext_bus_addr           ( cart_addr               ),
-  .ext_bus_a15            ( cart_a15                ),
-  .cart_rd                ( cart_rd                 ),
-  .cart_wr                ( cart_wr                 ),
-  .cart_do                ( cart_do                 ),
-  .cart_di                ( cart_di                 ),
-  .cart_oe                ( cart_oe                 ),
-  .cart_wait_n            ( cart_wait_n             ),
-
-  .nCS                    ( nCS                     ),
-
-  .boot_gba_en            ( gba_en                  ),
-  .fast_boot_en           ( 0                       ),
-
-  .cgb_boot_download      ( cgb_boot_download       ),
-  .dmg_boot_download      ( dmg_boot_download       ),
-  .sgb_boot_download      ( sgb_boot_download       ),
-  .ioctl_wr               ( ioctl_wr                ),
-  .ioctl_addr             ( ioctl_addr              ),
-  .ioctl_dout             ( ioctl_dout              ),
-
-  // audio
-  .audio_l                ( GB_AUDIO_L              ),
-  .audio_r                ( GB_AUDIO_R              ),
-  .audio_no_pops          ( audio_no_pops           ),
-  
-  // interface to the lcd
-  .lcd_clkena             ( lcd_clkena              ),
-  .lcd_data               ( lcd_data                ),
-  .lcd_data_gb            ( lcd_data_gb             ),
-  .lcd_mode               ( lcd_mode                ),
-  .lcd_on                 ( lcd_on                  ),
-  .lcd_vsync              ( lcd_vsync               ),
-  
-  .speed                  ( speed                   ),
-  .DMA_on                 ( DMA_on                  ),
-  
-  // serial port
-  .sc_int_clock2          ( sc_int_clock_out        ),
-  .serial_clk_in          ( ser_clk_in              ),
-  .serial_data_in         ( port_tran_si            ),
-  .serial_clk_out         ( ser_clk_out             ),
-  .serial_data_out        ( port_tran_so            ),
-  
-  // savestates
-  .cart_ram_size          ( cart_ram_size           ),
-  .save_state             ( ss_save                 ),
-  .load_state             ( ss_load                 ),
-  .sleep_savestate        ( sleep_savestate         ),
-
-  .SaveStateExt_Din       ( SaveStateExt_Din        ),
-  .SaveStateExt_Adr       ( SaveStateExt_Adr        ),
-  .SaveStateExt_wren      ( SaveStateExt_wren       ),
-  .SaveStateExt_rst       ( SaveStateExt_rst        ),
-  .SaveStateExt_Dout      ( SaveStateExt_Dout       ),
-  .SaveStateExt_load      ( SaveStateExt_load       ),
-  
-  .Savestate_CRAMAddr     ( Savestate_CRAMAddr      ),
-  .Savestate_CRAMRWrEn    ( Savestate_CRAMRWrEn     ),
-  .Savestate_CRAMWriteData( Savestate_CRAMWriteData ),
-  .Savestate_CRAMReadData ( Savestate_CRAMReadData  ),
-  
-  .SAVE_out_Din           ( ss_din                  ), // data read from savestate
-  .SAVE_out_Dout          ( ss_dout                 ), // data written to savestate
-  .SAVE_out_Adr           ( ss_addr                 ), // all addresses are DWORD addresses!
-  .SAVE_out_rnw           ( ss_rnw                  ), // read = 1, write = 0
-  .SAVE_out_ena           ( ss_req                  ), // one cycle high for each action
-  .SAVE_out_be            ( ss_be                   ),            
-  .SAVE_out_done          ( ss_ack                  )  // should be one cycle high when write is done or read value is valid
-);
-
-// Sound
-
-wire [15:0] audio_l, audio_r;
-
-assign audio_l = (!startup_accepted || (fast_forward && ~ff_snd_en)) ? 16'd0 : GB_AUDIO_L;
-assign audio_r = (!startup_accepted || (fast_forward && ~ff_snd_en)) ? 16'd0 : GB_AUDIO_R;
-
-audio_mixer #(
-  .DW     ( 16  ),
-  .STEREO ( 1   )
-) audio_mixer (
-  .clk_74b      ( clk_74b     ),
-  .clk_audio    ( clk_sys     ),
-
-  .vol_att      ( 0           ),
-  .mix          ( 0           ),
-
-  .is_signed    ( 1           ),
-  .core_l       ( audio_l     ),
-  .core_r       ( audio_r     ),
-
-  .audio_mclk   ( audio_mclk  ),
-  .audio_lrck   ( audio_lrck  ),
-  .audio_dac    ( audio_dac   )
-);
-
-// the lcd to vga converter
-wire ce_pix;
-wire [8:0] h_cnt, v_cnt;
-wire h_end;
-
-lcd lcd
-(
-  // serial interface
-  .clk_sys        ( clk_sys                 ),
-  .ce             ( ce_cpu                  ),
-
-  .lcd_clkena     ( sgb_lcd_clkena          ),
-  .data           ( sgb_lcd_data            ),
-  .mode           ( sgb_lcd_mode            ),  // used to detect begin of new lines and frames
-  .on             ( sgb_lcd_on              ),
-  .lcd_vs         ( sgb_lcd_vsync           ),
-  .shadow         ( 0                       ),
-
-  .isGBC          ( isGBC                   ),
-
-  .tint           ( |tint & ~bw_en          ),
-  .inv            ( 0                       ),
-  .originalcolors ( originalcolors          ),
-  .analog_wide    ( 0                       ),
-
-  // Palettes
-  .pal1           ( palette[127:104]        ),
-  .pal2           ( palette[103:80]         ),
-  .pal3           ( palette[79:56]          ),
-  .pal4           ( palette[55:32]          ),
-
-  .sgb_border_pix ( sgb_border_pix          ),
-  .sgb_pal_en     ( sgb_pal_en              ),
-  .sgb_en         ( sgb_border_en & sgb_en  ),
-  .sgb_freeze     ( sgb_lcd_freeze          ),
-
-  .clk_vid        ( clk_ram                 ),
-  .hs             ( video_hs_gb             ),
-  .vs             ( video_vs_gb             ),
-  .hbl            ( h_blank                 ),
-  .vbl            ( v_blank                 ),
-  .r              ( video_rgb_gb[23:16]     ),
-  .g              ( video_rgb_gb[15:8]      ),
-  .b              ( video_rgb_gb[7:0]       ),
-  .ce_pix         ( ce_pix                  ),
-  .h_cnt          ( h_cnt                   ),
-  .v_cnt          ( v_cnt                   ),
-  .h_end          ( h_end                   )
-);
-
-wire [1:0] joy_p54;
-wire [3:0] joy_do_sgb;
-wire [14:0] sgb_lcd_data;
-wire [15:0] sgb_border_pix;
-wire sgb_lcd_clkena, sgb_lcd_on, sgb_lcd_vsync, sgb_lcd_freeze;
-wire [1:0] sgb_lcd_mode;
-wire sgb_pal_en;
-
-wire [7:0] joystick_0 = {cont1_key_s[15], cont1_key_s[14], cont1_key_s[5], cont1_key_s[4], cont1_key_s[0], cont1_key_s[1], cont1_key_s[2], cont1_key_s[3]};
-wire [7:0] joystick_1 = {cont2_key_s[15], cont2_key_s[14], cont2_key_s[5], cont2_key_s[4], cont2_key_s[0], cont2_key_s[1], cont2_key_s[2], cont2_key_s[3]};
-wire [7:0] joystick_2 = {cont3_key_s[15], cont3_key_s[14], cont3_key_s[5], cont3_key_s[4], cont3_key_s[0], cont3_key_s[1], cont3_key_s[2], cont3_key_s[3]};
-wire [7:0] joystick_3 = {cont4_key_s[15], cont4_key_s[14], cont4_key_s[5], cont4_key_s[4], cont4_key_s[0], cont4_key_s[1], cont4_key_s[2], cont4_key_s[3]};
-
-sgb sgb (
-  .reset              ( reset | ~loading_done         ),
-  .clk_sys            ( clk_sys                       ),
-  .ce                 ( ce_cpu                        ),
-
-  .clk_vid            ( clk_ram                       ),
-  .ce_pix             ( ce_pix                        ),
-
-  .joystick_0         ( joystick_0                    ),
-  .joystick_1         ( joystick_1                    ),
-  .joystick_2         ( joystick_2                    ),
-  .joystick_3         ( joystick_3                    ),
-  .joy_p54            ( joy_p54                       ),
-  .joy_do             ( joy_do_sgb                    ),
-
-  .sgb_en             ( sgb_en & isSGB_game & ~isGBC  ),
-  .tint               ( tint[1] & ~bw_en              ),
-  .isGBC_game         ( isGBC & isGBC_game            ),
-
-  .lcd_on             ( lcd_on                        ),
-  .lcd_clkena         ( lcd_clkena                    ),
-  .lcd_data           ( lcd_data                      ),
-  .lcd_data_gb        ( lcd_data_gb                   ),
-  .lcd_mode           ( lcd_mode                      ),
-  .lcd_vsync          ( lcd_vsync                     ),
-
-  .h_cnt              ( h_cnt                         ),
-  .v_cnt              ( v_cnt                         ),
-  .h_end              ( h_end                         ),
-
-  .border_download    ( sgb_border_download           ),
-  .ioctl_wr           ( ioctl_wr                      ),
-  .ioctl_addr         ( ioctl_addr                    ),
-  .ioctl_dout         ( ioctl_dout                    ),
-
-  .sgb_border_pix     ( sgb_border_pix                ),
-  .sgb_pal_en         ( sgb_pal_en                    ),
-  .sgb_lcd_data       ( sgb_lcd_data                  ),
-  .sgb_lcd_on         ( sgb_lcd_on                    ),
-  .sgb_lcd_freeze     ( sgb_lcd_freeze                ),
-  .sgb_lcd_clkena     ( sgb_lcd_clkena                ),
-  .sgb_lcd_mode       ( sgb_lcd_mode                  ),
-  .sgb_lcd_vsync      ( sgb_lcd_vsync                 )
-);
+reg [5:0] audio_bit = 0;
+always @(negedge audio_sclk) audio_bit <= audio_bit + 1'b1;
+assign audio_lrck = audio_bit[5];
+assign audio_dac  = 1'b0;
 
 // Video
-wire h_blank;
-wire v_blank;
-wire video_hs_gb;
-wire video_vs_gb;
-wire [23:0] video_rgb_gb;
-
-reg video_de_reg;
-reg video_hs_reg;
-reg video_vs_reg;
-reg [23:0] video_rgb_reg;
-
-reg hs_prev;
-reg [2:0] hs_delay;
-reg vs_prev;
-reg de_prev;
-
-wire de = ~(h_blank || v_blank);
-
-always_ff @(posedge clk_vid) begin
-  video_hs_reg  <= 0;
-  video_de_reg  <= 0;
-  video_rgb_reg <= 24'h0;
-
-  if (de) begin
-    video_de_reg  <= 1;
-
-    video_rgb_reg <= video_rgb_gb;
-  end else if (de_prev && ~de) begin
-    video_rgb_reg <= 24'h0;
-  end
-
-  if (hs_delay > 0) begin
-    hs_delay <= hs_delay - 3'h1;
-  end
-
-  if (hs_delay == 1) begin
-    video_hs_reg <= 1;
-  end
-
-  if (~hs_prev && video_hs_gb) begin
-    // HSync went high. Delay by 3 cycles to prevent overlapping with VSync
-    hs_delay <= 7;
-  end
-
-  // Set VSync to be high for a single cycle on the rising edge of the VSync coming out of the core
-  video_vs_reg  <= ~vs_prev && video_vs_gb;
-  hs_prev       <= video_hs_gb;
-  vs_prev       <= video_vs_gb;
-  de_prev       <= de;
-end
-
+wire [4:0] row;
+wire [207:0] line;
+check_text text (
+  .row(row), .screen(screen), .cart_mode(cart_mode), .cursor(cursor),
+  .header(header), .header_ok(header_ok), .hchk_ok(hchk_ok),
+  .reads_same(reads_same), .size_ok(size_ok), .sum(sum), .crc(crc),
+  .rom_supported(rom_supported), .sram_supported(sram_supported),
+  .has_ram(has_ram), .pass_no(pass_no), .progress(progress),
+  .sram_step(sram_step), .sram_unstable(sram_unstable), .bad_bcd(bad_bcd),
+  .first_bad(first_bad), .bad_bits(bad_bits), .restore_bad(restore_bad),
+  .line(line)
+);
+check_video video (
+  .clk(clk_vid), .reset(!pll_core_locked), .row(row), .line(line),
+  .alert(screen == 3 || screen == 6),
+  .rgb(video_rgb), .de(video_de), .hs(video_hs), .vs(video_vs)
+);
 assign video_rgb_clock    = clk_vid;
 assign video_rgb_clock_90 = clk_vid_90;
-wire startup_accepted_vid;
-synch_3 startup_video_sync(startup_accepted, startup_accepted_vid, clk_vid);
-wire [23:0] startup_rgb;
-wire startup_de, startup_hs, startup_vs;
-layered_startup_video #(.RUMBLE_CORE(`isrumble)) startup_video (
-  .clk(clk_vid), .reset(!pll_core_locked),
-  .ready(startup_ready), .valid_cart(startup_valid), .select_continue(startup_selection),
-  .fields_match(startup_match), .confirm(startup_confirm),
-  .sd_available(startup_sd_avail), .sd_save(startup_sd_save),
-  .rom_header(startup_rom_header), .cart_header(startup_cart_header),
-  .rgb(startup_rgb), .de(startup_de), .hs(startup_hs), .vs(startup_vs)
-);
-assign video_de           = startup_accepted_vid ? video_de_reg : startup_de;
-assign video_hs           = startup_accepted_vid ? video_hs_reg : startup_hs;
-assign video_vs           = startup_accepted_vid ? video_vs_reg : startup_vs;
-
-wire [7:0] lum;
-assign lum = (21 * video_rgb_reg[23:16] + 72 * video_rgb_reg[15:8] + 7 * video_rgb_reg[7:0]) / 100;
-
-always_comb begin
-  if (!startup_accepted_vid) begin
-    video_rgb = startup_rgb;
-  end else if(~video_de_reg) begin
-    if(sgb_border_en & sgb_en) begin
-      video_rgb[23:13] = 1;
-      video_rgb[12:3]  = 0;
-      video_rgb[2:0]   = 0;
-    end else begin
-      video_rgb[23:13] = 0;
-      video_rgb[12:3]  = 0;
-      video_rgb[2:0]   = 0;
-    end
-  end else begin
-    if (bw_en) begin
-      video_rgb = {lum, lum, lum};
-    end else begin
-      video_rgb = video_rgb_reg;
-    end
-  end
-end
-
-//////////////////////////////// CE ////////////////////////////////////
-
-wire ce_cpu, ce_cpu2x;
-wire cart_act     = cart_wr | cart_rd;
-// Layered cores have no fast forward: it shortens the bus cycles of the physical
-// cartridge, whose SRAM some games also use as working memory.
-wire fastforward  = (`isrumble != 0) && startup_accepted && ff_en && cont1_key_s[9] && !ioctl_download;
-wire ff_on;
-wire sleep_savestate;
-reg paused;
-
-always_ff @(posedge clk_sys) begin
-  paused <= sleep_savestate;
-end
-
-speedcontrol speedcontrol
-(
-  .clk_sys     ( clk_sys              ),
-  .pause       ( paused               ),
-  .speedup     ( fast_forward         ),
-  .cart_act    ( cart_act             ),
-  .DMA_on      ( DMA_on               ),
-  .ce          ( ce_cpu               ),
-  .ce_2x       ( ce_cpu2x             ),
-  .refresh     ( sdram_refresh_force  ),
-  .ff_on       ( ff_on                )
-);
-
-///////////////////////////// Fast Forward Latch /////////////////////////////////
-
-reg fast_forward;
-reg ff_latch;
-
-always_ff @(posedge clk_sys) begin : ffwd
-  reg last_ffw;
-  reg ff_was_held;
-  longint ff_count;
-
-  last_ffw <= fastforward;
-
-  if (fastforward)
-    ff_count <= ff_count + 1;
-
-  if (~last_ffw & fastforward) begin
-    ff_latch <= 0;
-    ff_count <= 0;
-  end
-
-  if ((last_ffw & ~fastforward)) begin // 32mhz clock, 0.2 seconds
-    ff_was_held <= 0;
-
-    if (ff_count < 4800000 && ~ff_was_held) begin
-      ff_was_held <= 1;
-      ff_latch    <= 1;
-    end
-  end
-
-  fast_forward <= (fastforward | ff_latch);
-end
 
 endmodule
